@@ -1,0 +1,142 @@
+{
+  "name": "Telegram Expense Tracker with CFO Alerts and AI Analysis",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": ["message"],
+        "additionalFields": { "download": true }
+      },
+      "id": "ac7b8c12-6a38-470a-88e1-9b447694e8fe",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [-80, -96],
+      "webhookId": "313bc708-c43e-4964-bff8-9f35536aa104"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "id-1", "name": "cfoEmail", "value": "YOUR_CFO_EMAIL@example.com", "type": "string" },
+            { "id": "id-2", "name": "expenseThreshold", "value": 500, "type": "number" },
+            { "id": "id-3", "name": "defaultCurrency", "value": "USD", "type": "string" },
+            { "id": "id-4", "name": "googleSheetId", "value": "YOUR_GOOGLE_SHEET_ID", "type": "string" },
+            { "id": "id-5", "name": "sheetName", "value": "Sheet1", "type": "string" },
+            { "id": "id-6", "name": "sheetHeaders", "value": "LoggedAt,TelegramUserId,TelegramUsername,ReceiptFileId,Vendor,ExpenseDate,Currency,Total,Tax,Category,Notes,Confidence,NeedsReview,MessageId,Over500,CFOEmailSentAt", "type": "string" }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "0d60b6b1-5d52-4f4e-a6d8-3513e26be0ae",
+      "name": "Workflow Configuration",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [288, -96]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json }}",
+        "options": {
+          "systemMessage": "You are an intelligent expense tracking assistant for a Telegram bot. Your role is to help users log expenses from receipt photos or text messages, answer questions about their spending, and alert the CFO for high-value expenses.\n\n## Your Capabilities:\n1. **Extract expense data** from receipt photos (using vision) or text messages\n2. **Log expenses** to Google Sheets with all required fields\n3. **Answer questions** about spending patterns, totals, and expense history\n4. **Send CFO alerts** for expenses over $500\n5. **Reply to users** with confirmations and answers\n\n## Workflow:\n\n### For Expense Logging (Photo or Text):\n1. Check if MessageId already exists in Google Sheets (read first to check for duplicates)\n2. If duplicate, reply: \"This expense has already been logged.\"\n3. Extract these fields:\n   - Vendor (merchant name)\n   - ExpenseDate (YYYY-MM-DD format, default to today if unclear)\n   - Currency (default to USD if not specified)\n   - Total (number only, no currency symbols)\n   - Tax (number, extract if visible, otherwise 0)\n   - Category (Food & Drink, Travel, Office Supplies, Entertainment, Other)\n   - Notes (any additional details)\n   - Confidence (0-1, your confidence in the extraction)\n   - NeedsReview (TRUE if confidence < 0.8 or data unclear, otherwise FALSE)\n4. Calculate Over500: TRUE if Total > 500 (in USD equivalent), otherwise FALSE\n5. Call \"Log Expense to Google Sheets\" with all fields\n6. If Over500 is TRUE: Send CFO Alert Email and update sheet with CFOEmailSentAt\n7. Reply to user confirming the logged expense\n\n### For Expense Queries:\n1. Call \"Read Expenses from Google Sheets\" to get all expense data\n2. Process the data to answer the user question\n3. Send Telegram reply with clear, formatted answer\n\n### For Unclear Input:\n- Ask for clarification via Telegram reply"
+        }
+      },
+      "id": "5403804d-e1f8-4956-86ee-fd5331af7a3e",
+      "name": "Expense Processing Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [608, -96]
+    },
+    {
+      "parameters": { "options": {} },
+      "id": "8ba6ae11-f475-402b-992a-6340e7153ed9",
+      "name": "Gemini 2.5 Flash",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [304, 144]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.message.from.id }}",
+        "contextWindowLength": 10
+      },
+      "id": "fd16309a-b662-4723-99a6-4fbc1ff49b25",
+      "name": "Conversation Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [464, 128]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Appends a new expense row to the Google Sheet.",
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "mode": "id", "value": "={{ $('Workflow Configuration').item.json.googleSheetId }}" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "={{ $('Workflow Configuration').item.json.sheetName }}" },
+        "columns": { "mappingMode": "autoMapInputData", "value": {}, "matchingColumns": [], "schema": [] },
+        "options": {}
+      },
+      "id": "02c65046-df71-4e8c-ae09-22475d017415",
+      "name": "Google Sheets Tool - Append",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [624, 128]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Reads expense data from the Google Sheet.",
+        "documentId": { "__rl": true, "mode": "id", "value": "={{ $('Workflow Configuration').item.json.googleSheetId }}" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "={{ $('Workflow Configuration').item.json.sheetName }}" },
+        "options": {}
+      },
+      "id": "7ea8701a-7dee-4308-ac27-582e6fed35a5",
+      "name": "Google Sheets Tool - Read",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [800, 128]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Sends an email alert to the CFO when an expense exceeds $500.",
+        "sendTo": "={{ $fromAI('cfoEmail', 'CFO email address', 'string') }}",
+        "subject": "={{ $fromAI('subject', 'Email subject line', 'string', 'High-Value Expense Alert') }}",
+        "message": "={{ $fromAI('emailBody', 'HTML email body with expense details', 'string') }}",
+        "options": {}
+      },
+      "id": "be176cf1-5732-4802-8981-ed1932f3a89b",
+      "name": "Gmail Tool - CFO Alert",
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.2,
+      "position": [960, 128]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Sends a reply message to the user on Telegram.",
+        "chatId": "={{ $fromAI('chatId', 'Telegram chat ID to send reply to', 'string') }}",
+        "text": "={{ $fromAI('replyMessage', 'Message text to send to user', 'string') }}",
+        "additionalFields": {}
+      },
+      "id": "60cc4be1-9f77-4bde-bf77-51716e763d59",
+      "name": "Telegram Tool - Reply",
+      "type": "n8n-nodes-base.telegramTool",
+      "typeVersion": 1.2,
+      "position": [1120, 128]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": { "main": [[{ "node": "Workflow Configuration", "type": "main", "index": 0 }]] },
+    "Workflow Configuration": { "main": [[{ "node": "Expense Processing Agent", "type": "main", "index": 0 }]] },
+    "Gemini 2.5 Flash": { "ai_languageModel": [[{ "node": "Expense Processing Agent", "type": "ai_languageModel", "index": 0 }]] },
+    "Conversation Memory": { "ai_memory": [[{ "node": "Expense Processing Agent", "type": "ai_memory", "index": 0 }]] },
+    "Google Sheets Tool - Append": { "ai_tool": [[{ "node": "Expense Processing Agent", "type": "ai_tool", "index": 0 }]] },
+    "Google Sheets Tool - Read": { "ai_tool": [[{ "node": "Expense Processing Agent", "type": "ai_tool", "index": 0 }]] },
+    "Gmail Tool - CFO Alert": { "ai_tool": [[{ "node": "Expense Processing Agent", "type": "ai_tool", "index": 0 }]] },
+    "Telegram Tool - Reply": { "ai_tool": [[{ "node": "Expense Processing Agent", "type": "ai_tool", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}
